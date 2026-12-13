@@ -1,0 +1,8 @@
+# Nunca enviar dados financeiros
+dados*.json
+copias/
+*.csv
+*.tmp
+*.shortcut
+*.app
+.DS_Store
