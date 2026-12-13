@@ -166,6 +166,27 @@
     return r;
   }
 
+  // Um mês inteiro: o que já aconteceu (feito) e, no mês atual e nos próximos, o que está previsto.
+  function mesInteiro(d, ym, hoje) {
+    const agora = mesDe(hoje), quando = ym < agora ? 'passado' : ym === agora ? 'atual' : 'futuro', fim = dataNoMes(ym, 31), no = x => mesDe(x.data) === ym;
+    const entradas = recebidos(d).filter(no).map(x => ({ nome: x.item.nome, data: x.data, valor: x.valor, feito: true }));
+    const saidas = [...pagamentos(d).filter(no).map(x => ({ nome: x.conta.nome, categoria: x.conta.categoria, data: x.data, valor: x.valor, feito: true })),
+      ...d.gastos.filter(g => !g.cartao && no(g)).map(g => ({ nome: g.descricao, categoria: g.categoria, data: g.data, valor: g.valor, feito: g.data <= hoje }))];
+    if (quando !== 'passado') {
+      aReceber(d, hoje, ym).filter(x => x.data && (quando === 'atual' ? x.data <= fim : mesDe(x.data) === ym)).forEach(x => entradas.push({ nome: x.item.nome, data: x.data, valor: x.valor, feito: false, projeto: x.tipo === 'projeto' }));
+      contasPendentes(d, hoje, ym).filter(x => quando === 'atual' || x.ym === ym).forEach(x => saidas.push({ nome: x.conta.nome, categoria: x.conta.categoria || 'Cartão', data: x.semDia ? null : x.vence, valor: x.valor, feito: false }));
+      orcamentos(d, ym).forEach(o => { if (o.resta > 0) saidas.push({ nome: o.conta.nome, categoria: o.conta.categoria, data: null, valor: o.resta, feito: false, estimativa: true }); });
+    }
+    const ordem = (a, b) => a.feito !== b.feito ? (a.feito ? 1 : -1) : (a.data || '9') === (b.data || '9') ? 0 : ((a.data || '9') < (b.data || '9') ? -1 : 1) * (a.feito ? -1 : 1);
+    const tot = (l, f) => soma(l.filter(x => x.feito === f), x => x.valor || 0), entrou = tot(entradas, true), saiu = tot(saidas, true), vaiEntrar = tot(entradas, false), vaiSair = tot(saidas, false);
+    const cats = {}; for (const x of saidas) if (x.feito || quando === 'futuro') cats[x.categoria || 'Outros'] = cent((cats[x.categoria || 'Outros'] || 0) + x.valor);
+    const conferidos = d.saldos.filter(s => s.data <= fim), p = quando === 'futuro' ? projecao(d, hoje, 60).find(x => x.ym === ym) : null;
+    return { ym, quando, entradas: entradas.sort(ordem), saidas: saidas.sort(ordem), entrou, saiu, vaiEntrar, vaiSair,
+      resultado: quando === 'futuro' ? cent(vaiEntrar - vaiSair) : cent(entrou - saiu), categorias: Object.entries(cats).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor),
+      guardou: soma(movsDaConta(d).filter(no), m => m.valor), cartao: soma(d.gastos.filter(g => g.cartao && no(g)), g => g.valor),
+      terminou: quando === 'passado' && conferidos.length ? saldoAtual({ ...d, saldos: conferidos }, fim) : null, projecao: p || null };
+  }
+
   function mei(d, hoje, ano) {
     ano = String(ano);
     const jaEmitido = (d.mei.jaEmitido || {})[ano] || 0;
@@ -434,6 +455,6 @@
     return d;
   }
 
-  const api = { regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
+  const api = { mesInteiro, regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Fin = api;
 })(this);
