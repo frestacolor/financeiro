@@ -27,6 +27,7 @@ function situacao() {
   L.push('', 'A RECEBER'); for (const x of F.aReceber(d, hoje)) L.push('- ' + x.item.nome + ': ' + (x.valor == null ? 'sem valor' : R(x.valor)) + ', ' + (x.data || 'sem data'));
   L.push('', 'CONTAS A PAGAR'); for (const x of F.contasPendentes(d, hoje)) L.push('- ' + x.conta.nome + ': ' + R(x.valor) + ', ' + (x.semDia ? 'sem dia certo' : x.vence) + (x.atrasada ? ' (venceu)' : ''));
   if (F.caixinhas(d).length) L.push('', 'CAIXINHAS (fora do saldo)', ...F.caixinhas(d).map(k => '- ' + k.nome + ': ' + R(F.naCaixinha(k))));
+  const g = F.regraPoupar(d); if (g) L.push('', 'REGRA: guardar ' + g.pct + '% de cada entrada na caixinha ' + g.caixinha.nome, ...(F.aGuardar(d).map(x => '- falta guardar ' + R(x.valor) + ' de ' + x.nome)));
   if (F.cartoes(d).length) L.push('', 'CARTÕES');
   for (const k of F.cartoes(d)) if (!k.encerrado) { const x = F.cartao(d, k, hoje); L.push('- ' + k.nome + ': fatura de ' + F.nomeMes(x.fatura.ym) + ' ' + R(x.fatura.valor) + (k.vence ? ', vence ' + x.fatura.vence : ', sem dia de vencimento') + ', livre ' + R(x.livre) + ' de ' + R(k.limite) + '. Dentro: ' + (x.fatura.itens.map(i => i.nome + ' ' + R(i.valor)).join(', ') || 'nada')); }
   L.push('', 'AINDA PODE GASTAR'); for (const o of F.orcamentos(d, F.mesDe(hoje))) L.push('- ' + o.conta.nome + ': ' + R(o.resta) + ' de ' + R(o.pode));

@@ -41,6 +41,22 @@
   const guardado = d => soma(caixinhas(d), naCaixinha);
   const movsDaConta = d => caixinhas(d).flatMap(k => k.movs.filter(m => m.tipo !== 'acerto'));
 
+  // ---------- guardar uma parte do que cai ----------
+  // d.poupar = { pct, caixinha, desde, pulados: [] }. Vale para o que foi lançado depois de `desde`.
+  // Um movimento "guardar" leva em `de` as entradas que ele cobre; "pular" guarda a entrada em `pulados`.
+  function regraPoupar(d) { const p = d.poupar, k = p && p.pct > 0 && caixinhas(d).find(i => i.id === p.caixinha); return k ? { pct: p.pct, desde: p.desde, pulados: p.pulados || [], caixinha: k } : null; }
+  function aGuardar(d) {
+    const g = regraPoupar(d); if (!g) return [];
+    const cobertas = new Set([...g.pulados, ...caixinhas(d).flatMap(k => k.movs.flatMap(m => m.de || []))]);
+    return recebidos(d).filter(x => x.em && x.em > g.desde && x.valor > 0).map(x => ({ chave: x.item.id + '|' + (x.ym || ''), nome: x.item.nome, data: x.data, recebeu: x.valor, valor: cent(x.valor * g.pct / 100) })).filter(x => x.valor > 0 && !cobertas.has(x.chave)).reverse();
+  }
+  // Quais entradas um valor guardado cobre: a que bate certinho, ou as mais antigas que couberem.
+  function cobre(d, valor) {
+    const l = aGuardar(d), igual = l.find(x => x.valor === valor); if (igual) return [igual.chave];
+    const r = []; let sobra = valor; for (const x of l) { if (x.valor > sobra) break; r.push(x.chave); sobra = cent(sobra - x.valor); } return r;
+  }
+  const lembrete = (d, antes) => { const g = regraPoupar(d), novos = aGuardar(d).filter(x => !antes.includes(x.chave)); return novos.length ? '. Guarde ' + reais(soma(novos, x => x.valor)) + ' na caixinha ' + g.caixinha.nome + ' (' + String(g.pct).replace('.', ',') + '%)' : ''; };
+
   // ---------- cartões ----------
   // Fatura "AAAA-MM" é a que vence naquele mês. O que está no cartão só sai da conta quando a fatura é paga.
   const cartoes = d => d.cartoes || [];
@@ -247,6 +263,10 @@
       const s = original.join(' ').trim(); return s ? s[0].toUpperCase() + s.slice(1) : '';
     };
 
+    if (/\b(guardei|separei|poupei)\b/.test(t) && regraPoupar(d) && /(\d ?%|por cento|\bminha parte\b)/.test(bruto(texto))) {
+      const g = regraPoupar(d), v = soma(aGuardar(d), x => x.valor);
+      return v ? { acao: 'caixinha', tipo: 'guardar', valor: cent(v), data: dia, caixinha: g.caixinha } : { acao: 'falta', mensagem: 'Não há nada para guardar agora.' };
+    }
     if (/\bcaixinhas?\b/.test(t) || /\b(guardei|separei|poupei|resgatei)\b/.test(t)) {
       const todas = caixinhas(d), ditas = todas.filter(k => palavras(k.nome).some(p => new RegExp('\\b' + p + '\\b').test(t))), ops = ditas.length ? ditas : todas;
       const tipo = /\b(guardei|separei|poupei|coloquei|botei|pus|depositei|guardar)\b/.test(t) ? 'guardar' : /\b(tirei|resgatei|saquei|peguei|tirar)\b/.test(t) ? 'tirar' : /\b(tenho|tem|saldo)\b/.test(t) ? 'acerto' : null;
@@ -315,14 +335,20 @@
   };
   const novoId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
+  const bruto = s => String(s).toLowerCase();
   // Executa uma ação em `d` (muda o objeto) e devolve a frase do que foi feito.
   function aplicar(d, a, agora) {
+    if (a.acao !== 'receber' && a.acao !== 'entradaAvulsa') return executar(d, a, agora);
+    const antes = aGuardar(d).map(x => x.chave), frase = executar(d, a, agora); return frase + lembrete(d, antes);
+  }
+  function executar(d, a, agora) {
     const em = agora || new Date().toISOString();
     if (a.acao === 'saldo') { d.saldos.push({ id: novoId('s'), data: a.data, valor: a.valor, em }); return 'Saldo: ' + reais(a.valor); }
     if (a.acao === 'caixinha') {
       const k = caixinhas(d).find(i => i.id === a.caixinha.id), tem = naCaixinha(k);
       if (a.tipo === 'tirar' && a.valor > tem) throw new Error('A caixinha ' + k.nome + ' só tem ' + reais(tem) + '.');
-      k.movs.push({ id: novoId('m'), tipo: a.tipo, data: a.data, valor: a.tipo === 'guardar' ? a.valor : a.tipo === 'tirar' ? -a.valor : cent(a.valor - tem), em });
+      const g = regraPoupar(d), de = a.tipo === 'guardar' && g && g.caixinha.id === k.id ? a.de || cobre(d, a.valor) : [];
+      k.movs.push({ id: novoId('m'), ...(de.length ? { de } : {}), tipo: a.tipo, data: a.data, valor: a.tipo === 'guardar' ? a.valor : a.tipo === 'tirar' ? -a.valor : cent(a.valor - tem), em });
       return (a.tipo === 'guardar' ? 'Guardou ' + reais(a.valor) + ' na caixinha ' : a.tipo === 'tirar' ? 'Tirou ' + reais(a.valor) + ' da caixinha ' : 'Agora tem ' + reais(a.valor) + ' na caixinha ') + k.nome;
     }
     if (a.acao === 'projeto') { d.projetos.push({ id: novoId('p'), nome: a.nome, origem: a.origem || 'Clientes diretos', valor: a.valor, previsto: a.previsto || null, recebido: null, mei: true, obs: '' }); return 'Projeto novo: ' + a.nome + ', ' + reais(a.valor); }
@@ -379,6 +405,7 @@
     bloco('Ainda pode gastar', orcamentos(d, mesDe(hoje)).map(o => o.conta.nome + ': ' + (o.resta < 0 ? 'passou ' + r(-o.resta) : r(o.resta))));
     bloco('Livre nos cartões', cartoes(d).filter(k => !k.encerrado).map(k => k.nome + ': ' + r(cartao(d, k, hoje).livre)));
     bloco('Caixinhas', caixinhas(d).filter(k => naCaixinha(k)).map(k => k.nome + ': ' + r(naCaixinha(k))));
+    const ag = aGuardar(d); if (ag.length) L.push('', 'Falta guardar ' + r(soma(ag, x => x.valor)) + ' na caixinha ' + regraPoupar(d).caixinha.nome + '.');
     const p = d.celular ? d.celular.pendentes.length : 0; if (p) L.push('', p + (p > 1 ? ' lançamentos do celular esperam' : ' lançamento do celular espera') + ' sua conferência no Mac.');
     return L.join('\n');
   }
@@ -394,6 +421,7 @@
     if (d.celular !== undefined && (!d.celular || !Array.isArray(d.celular.pendentes) || !Array.isArray(d.celular.lidos))) erro('celular');
     if (d.caixinhas !== undefined && !Array.isArray(d.caixinhas)) erro('caixinhas');
     caixinhas(d).forEach(k => { if (!k.id || !k.nome || !Array.isArray(k.movs) || k.movs.some(m => !dt(m.data) || !num(m.valor))) erro('caixinha ' + k.nome); });
+    if (d.poupar !== undefined && (!d.poupar || !num(d.poupar.pct) || d.poupar.pct < 0 || d.poupar.pct > 100 || !d.poupar.desde || !Array.isArray(d.poupar.pulados))) erro('regra de guardar');
     if (d.cartoes !== undefined && !Array.isArray(d.cartoes)) erro('cartões');
     const ids = new Set(cartoes(d).map(k => k.id)), dm = x => x == null || (Number.isInteger(x) && x >= 1 && x <= 31);
     cartoes(d).forEach(k => { if (!k.id || !k.nome || !num(k.limite) || k.limite < 0 || !dm(k.vence) || !dm(k.fecha) || !/^\d{4}-\d{2}$/.test(k.inicio || '') || typeof k.pagos !== 'object') erro('cartão ' + k.nome); for (const m in k.pagos) if (!dt(k.pagos[m].data) || !num(k.pagos[m].valor)) erro('fatura ' + k.nome); });
@@ -406,6 +434,6 @@
     return d;
   }
 
-  const api = { importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
+  const api = { regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Fin = api;
 })(this);

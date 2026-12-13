@@ -51,4 +51,13 @@ t('lançamentos do celular', () => { const d = comCartao(), ag = new Date(2026, 
   F.importar(d, [it('2030-01-01 00.00.00.txt', '10 uber')], ag); assert.equal(d.gastos[d.gastos.length - 1].data, H); });
 t('saldo conferido no Mac vale sobre gasto anterior do celular', () => { const d = base(); d.saldos.push({ data: H, valor: 900, em: new Date(2026, 11, 13, 12, 0, 0).toISOString() }); const ag = new Date(2026, 11, 13, 20, 0, 0); F.importar(d, [{ nome: '2026-12-13 10.00.00.txt', texto: '80 mercado' }], ag); assert.equal(F.saldoAtual(d, H), 900); F.importar(d, [{ nome: '2026-12-13 15.00.00.txt', texto: '20 uber' }], ag); assert.equal(F.saldoAtual(d, H), 880); });
 t('resumo do celular', () => { const x = F.resumo(comCartao(), H); assert.ok(/Você tem R\$ 4\.400/.test(x)); assert.ok(/Ainda pode gastar\nMercado: R\$ 500/.test(x)); assert.ok(!/undefined|NaN/.test(x)); });
+t('guardar 10% do que cai', () => { const d = base(); d.fixos[0].recebidos['2026-12'].em = '2026-12-05T12:00:00.000Z'; d.caixinhas = [{ id: 'x1', nome: 'PJ', movs: [] }, { id: 'x2', nome: 'Pessoal', movs: [] }]; assert.equal(F.aGuardar(d).length, 0);
+  d.poupar = { pct: 10, caixinha: 'x1', desde: '2026-12-13T12:00:00.000Z', pulados: [] }; F.conferir(d); assert.equal(F.aGuardar(d).length, 0);
+  const faz = (s, em) => F.aplicar(d, F.interpretar(s, d, H), em), T = n => '2026-12-13T1' + n + ':00:00.000Z';
+  assert.ok(/Guarde R\$ 300,00 na caixinha PJ \(10%\)/.test(faz('caiu o frota', T(3)).replace(/\u00a0/g, ' '))); assert.equal(F.saldoAtual(d, H), 7400); assert.equal(F.aGuardar(d)[0].valor, 300);
+  faz('caiu zeta norte', T(4)); assert.equal(F.soma(F.aGuardar(d), x => x.valor), 500);
+  faz('guardei 200 na caixinha pj', T(5)); assert.deepEqual(F.aGuardar(d).map(x => x.valor), [300]);
+  const r = F.interpretar('guardei os 10%', d, H); assert.equal(r.valor, 300); assert.equal(r.caixinha.id, 'x1'); F.aplicar(d, r, T(6)); assert.equal(F.aGuardar(d).length, 0); assert.equal(F.naCaixinha(d.caixinhas[0]), 500); assert.equal(F.saldoAtual(d, H), 8900); F.conferir(d);
+  assert.equal(F.interpretar('guardei os 10%', d, H).acao, 'falta'); faz('recebi 100 de um casamento', T(7)); faz('guardei 5 na caixinha pj', T(8)); assert.equal(F.aGuardar(d).length, 1); faz('guardei 10 na caixinha pessoal', T(8)); assert.equal(F.aGuardar(d).length, 1);
+  d.poupar.pulados.push(F.aGuardar(d)[0].chave); assert.equal(F.aGuardar(d).length, 0); d.caixinhas.shift(); assert.equal(F.regraPoupar(d), null); });
 console.log('\n' + n + ' testes passaram');
