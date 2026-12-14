@@ -187,6 +187,50 @@
       terminou: quando === 'passado' && conferidos.length ? saldoAtual({ ...d, saldos: conferidos }, fim) : null, projecao: p || null };
   }
 
+  // ---------- despesa fixa ou não ----------
+  // Conta é fixa, a não ser que tenha `variavel` (guarda o término de antes, para poder voltar).
+  // Gasto fixo leva em `fixa` o id da conta que segue nos próximos meses, ou true quando já sai de uma estimativa, que se repete sozinha.
+  const gastoFixo = (d, g) => g.fixa === true || !!g.fixa && d.contas.some(c => c.id === g.fixa);
+  const contaParecida = (d, g) => { const r = casar(g.descricao, d.contas.filter(c => !c.estimativa && !c.variavel && ativa(c, somaMes(mesDe(g.data), 1))), c => c.nome); return r.length === 1 ? r[0] : null; };
+  function marcarFixa(d, id, hoje, o) {
+    const g = d.gastos.find(x => x.id === id); o = o || {};
+    if (g.orcamento) { g.fixa = true; return g.descricao + ': fixa, já conta na estimativa do mês'; }
+    if (o.conta) { g.fixa = o.conta; return g.descricao + ': fixa, é a conta ' + d.contas.find(c => c.id === o.conta).nome; }
+    const prox = somaMes(g.cartao ? g.fatura : mesDe(g.data), 1), inicio = prox > mesDe(hoje) ? prox : mesDe(hoje), valor = o.valor == null ? g.valor : o.valor;
+    const c = { id: novoId('c'), nome: g.descricao, tipo: g.tipo, categoria: g.categoria || 'Outros', valor, dia: 'dia' in o ? o.dia : g.cartao ? null : +g.data.slice(8), estimativa: false, inicio, fim: null, pagos: {}, deGasto: g.id, ...(g.cartao ? { cartao: g.cartao } : {}) };
+    d.contas.push(c); g.fixa = c.id;
+    return g.descricao + ': fixa, ' + reais(valor) + ' todo mês a partir de ' + nomeMes(inicio);
+  }
+  function desmarcarFixa(d, id, hoje) {
+    const g = d.gastos.find(x => x.id === id), c = d.contas.find(x => x.id === g.fixa && x.deGasto === g.id);
+    if (c) { const ult = mesesAte(d, c, mesDe(hoje)).filter(ym => quitada(d, c, ym)).pop(); if (ult) c.fim = ult; else d.contas = d.contas.filter(x => x !== c); }
+    delete g.fixa; return g.descricao + ': não é fixa';
+  }
+  function alternarConta(d, id, ym) {
+    const c = d.contas.find(x => x.id === id);
+    if (c.variavel) { c.fim = c.variavel.fim; delete c.variavel; return c.nome + ': fixa, todo mês'; }
+    c.variavel = { fim: c.fim || null }; c.fim = [ym, ...Object.keys(c.pagos)].sort().pop(); return c.nome + ': não é fixa, só até ' + nomeMes(c.fim);
+  }
+  // Todas as despesas de um mês, uma por linha. Compra no cartão aparece no dia da compra, e a fatura só mostra o que não foi detalhado.
+  function despesas(d, ym, hoje) {
+    const l = [], nomeK = id => (cartoes(d).find(k => k.id === id) || {}).nome;
+    for (const c of d.contas) if (!c.estimativa && (ativa(c, ym) || c.pagos[ym])) {
+      const p = c.pagos[ym], k = !p && cartoes(d).find(i => i.pagos[ym] && (i.pagos[ym].itens || []).includes(c.id)), feito = !!p || !!k, vence = c.dia && !c.cartao ? dataNoMes(ym, c.dia) : null;
+      l.push({ tipo: 'conta', ref: c, nome: c.nome, categoria: c.categoria, valor: p ? p.valor : c.valor, data: p ? p.data : k ? k.pagos[ym].data : vence, feito, atrasada: !feito && !!vence && vence < hoje, fixa: !c.variavel, parcela: c.categoria === 'Parcelas' && c.fim, cartao: k ? k.nome : !p && nomeK(c.cartao) || null });
+    }
+    for (const g of d.gastos) if (mesDe(g.data) === ym) { const k = g.cartao && cartoes(d).find(i => i.id === g.cartao); l.push({ tipo: 'gasto', ref: g, nome: g.descricao, categoria: g.categoria, valor: g.valor, data: g.data, feito: !k || !!k.pagos[g.fatura], fixa: gastoFixo(d, g), cartao: k ? k.nome : null }); }
+    for (const k of cartoes(d)) if (k.pagos[ym]) {
+      const p = k.pagos[ym], resto = cent(p.valor - soma(d.contas.filter(c => (p.itens || []).includes(c.id)), c => c.valor) - soma(d.gastos.filter(g => g.cartao === k.id && g.fatura === ym), g => g.valor));
+      if (resto > 0) l.push({ tipo: 'fatura', ref: k, nome: 'Fatura ' + k.nome + ', outras compras', categoria: 'Cartão', valor: resto, data: p.data, feito: true, fixa: false, cartao: k.nome });
+    }
+    // Nos próximos meses, as estimativas entram como previsão, e as compras já feitas no cartão ficam à parte (são do mês da compra).
+    const futuro = ym > mesDe(hoje), naFatura = futuro ? soma(d.gastos.filter(g => g.cartao && g.fatura === ym && mesDe(g.data) !== ym), g => g.valor) : 0;
+    if (futuro) orcamentos(d, ym).forEach(o => { if (o.resta > 0) l.push({ tipo: 'estimativa', ref: o.conta, nome: o.conta.nome, categoria: o.conta.categoria, valor: o.resta, data: null, feito: false, fixa: false, cartao: null }); });
+    l.sort((a, b) => futuro && (a.tipo === 'estimativa') !== (b.tipo === 'estimativa') ? (a.tipo === 'estimativa' ? 1 : -1) : futuro && a.data !== b.data ? ((a.data || '9') < (b.data || '9') ? -1 : 1) : (a.data || '0') === (b.data || '0') ? ((a.ref.em || '') < (b.ref.em || '') ? 1 : -1) : (a.data || '0') < (b.data || '0') ? 1 : -1);
+    const tot = f => soma(l.filter(f), x => x.valor);
+    return { lista: l, futuro, naFatura, total: tot(() => true), fixas: tot(x => x.fixa), variaveis: tot(x => !x.fixa), falta: tot(x => !x.feito) };
+  }
+
   function mei(d, hoje, ano) {
     ano = String(ano);
     const jaEmitido = (d.mei.jaEmitido || {})[ano] || 0;
@@ -276,8 +320,9 @@
       if (!valor) valor = null;
     }
     const dia = data || hoje;
-    const nomeLivre = () => {
-      const original = texto.replace(/(?:R\$ ?)?\d[\d.,/]*( ?(mil|k|x|vezes|parcelas)\b)?( de\b)?/gi, ' ').split(/\s+/)
+    const naoFixo = /\bnao (e )?fix[oa]\b/.test(t), ditoFixo = naoFixo || /\b(fix[oa]|mensal|todo mes|todos os meses)\b/.test(t);
+    const nomeLivre = semFixo => {
+      const original = (semFixo ? texto.replace(/(n[ãa]o\s+([ée]\s+)?)?\bfix[oa]\b|\bmensal\b|\btodo\s+m[êe]s\b|\btodos\s+os\s+meses\b/gi, ' ') : texto).replace(/(?:R\$ ?)?\d[\d.,/]*( ?(mil|k|x|vezes|parcelas)\b)?( de\b)?/gi, ' ').split(/\s+/)
         .filter(p => p && !['gastei', 'paguei', 'comprei', 'recebi', 'caiu', 'entrou', 'fechei', 'reais', 'hoje', 'ontem', 'anteontem', 'dia', 'pagaram', ...(noCartao ? ['cartao', 'credito', ...vivos.flatMap(k => palavras(k.nome))] : [])].includes(limpa(p)));
       while (original.length && ['o', 'a', 'os', 'as', 'de', 'da', 'do', 'em', 'no', 'na', 'com', 'um', 'uma', 'por', 'projeto', 'freela'].includes(limpa(original[0]))) original.shift();
       while (original.length && ['de', 'da', 'do', 'em', 'no', 'na', 'com', 'por', 'pra', 'para', 'e'].includes(limpa(original[original.length - 1]))) original.pop();
@@ -345,7 +390,7 @@
     const cat = CATEGORIAS.find(c => c[2].test(chave));
     const extra = !noCartao ? {} : doCartao ? { cartao: doCartao.id } : { qualCartao: vivos };
     if (parcelas > 1) return { acao: 'parcelado', ...extra, nome: nomeLivre() || 'Compra parcelada', parcelas, parcela: porParcela ? valor : cent(valor / parcelas), tipo: cat ? cat[1] : 'Pessoal', inicio: doCartao ? faturaDe(doCartao, dia) : somaMes(mesDe(hoje), 1) };
-    return { acao: 'gasto', ...extra, descricao: nomeLivre() || 'Gasto', valor, data: dia, tipo: conta ? conta.tipo : cat ? cat[1] : 'Pessoal', categoria: conta ? conta.categoria : cat ? cat[0] : 'Outros', orcamento: conta ? conta.id : null };
+    return { acao: 'gasto', ...extra, descricao: nomeLivre(ditoFixo) || 'Gasto', ...(ditoFixo && !naoFixo ? { fixa: true } : {}), valor, data: dia, tipo: conta ? conta.tipo : cat ? cat[1] : 'Pessoal', categoria: conta ? conta.categoria : cat ? cat[0] : 'Outros', orcamento: conta ? conta.id : null };
   }
 
   // ---------- gravar ----------
@@ -385,7 +430,8 @@
     if (a.acao === 'pagar' && a.fatura) { const k = cartoes(d).find(i => i.id === a.conta.id); k.pagos[a.ym] = { data: a.data, valor: a.valor, em, itens: itensFatura(d, k, a.ym).filter(i => i.tipo === 'conta').map(i => i.ref.id) }; return 'Paga: fatura ' + k.nome + ', ' + reais(a.valor); }
     const k = a.cartao && cartoes(d).find(i => i.id === a.cartao), onde = k ? ', no cartão ' + k.nome : '';
     if (a.acao === 'pagar') { const c = d.contas.find(i => i.id === a.conta.id); c.pagos[a.ym] = { data: a.data, valor: a.valor, em }; return 'Paga: ' + c.nome + ', ' + reais(a.valor); }
-    if (a.acao === 'gasto') { d.gastos.push({ id: novoId('g'), data: a.data, descricao: a.descricao, valor: a.valor, tipo: a.tipo, categoria: a.categoria, orcamento: a.orcamento || null, em, ...(k ? { cartao: k.id, fatura: faturaDe(k, a.data) } : {}) }); return 'Gasto: ' + a.descricao + ', ' + reais(a.valor) + onde; }
+    if (a.acao === 'gasto') { d.gastos.push({ id: novoId('g'), data: a.data, descricao: a.descricao, valor: a.valor, tipo: a.tipo, categoria: a.categoria, orcamento: a.orcamento || null, em, ...(k ? { cartao: k.id, fatura: faturaDe(k, a.data) } : {}) });
+      const f = a.fixa ? '. ' + marcarFixa(d, d.gastos[d.gastos.length - 1].id, a.data) : ''; return 'Gasto: ' + a.descricao + ', ' + reais(a.valor) + onde + f; }
     if (a.acao === 'parcelado') {
       d.contas.push({ id: novoId('c'), nome: a.nome + ' (' + a.parcelas + 'x)', tipo: a.tipo, categoria: 'Parcelas', valor: a.parcela, dia: a.dia || null, estimativa: false, inicio: a.inicio, fim: somaMes(a.inicio, a.parcelas - 1), pagos: {}, ...(k ? { cartao: k.id } : {}) });
       return a.nome + ': ' + a.parcelas + 'x de ' + reais(a.parcela) + onde;
@@ -455,6 +501,6 @@
     return d;
   }
 
-  const api = { mesInteiro, regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
+  const api = { despesas, gastoFixo, contaParecida, marcarFixa, desmarcarFixa, alternarConta, mesInteiro, regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Fin = api;
 })(this);
