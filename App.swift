@@ -108,7 +108,17 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         guard let b = m.body as? [String: Any], let tipo = b["tipo"] as? String else { return r(nil, "pedido inválido") }
         do {
             switch tipo {
+            case "criar":
+                // Primeiro uso: cria a pasta e os dados vazios. Nunca escreve por cima de um arquivo que já existe.
+                guard let texto = b["texto"] as? String else { return r(nil, "pedido inválido") }
+                if gerente.fileExists(atPath: arquivo.path) { return r(nil, "já existe um arquivo de dados") }
+                try gerente.createDirectory(at: pasta, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try Data(texto.utf8).write(to: arquivo, options: .withoutOverwriting)
+                try gerente.setAttributes([.posixPermissions: 0o600], ofItemAtPath: arquivo.path)
+                conhecido = texto
+                r(["texto": texto], nil)
             case "ler":
+                if !gerente.fileExists(atPath: arquivo.path) { return r(["novo": true], nil) }
                 conhecido = try String(contentsOf: arquivo, encoding: .utf8)
                 r(["texto": conhecido], nil)
             case "gravar":

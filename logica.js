@@ -501,6 +501,9 @@
     return d;
   }
 
-  const api = { despesas, gastoFixo, contaParecida, marcarFixa, desmarcarFixa, alternarConta, mesInteiro, regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
+  // Dados de quem está começando agora.
+  const vazio = hoje => ({ comeco: mesDe(hoje), reserva: 0, saldos: [], fixos: [], projetos: [], contas: [], gastos: [], cartoes: [], caixinhas: [], mei: { limites: {}, jaEmitido: {} } });
+
+  const api = { vazio, despesas, gastoFixo, contaParecida, marcarFixa, desmarcarFixa, alternarConta, mesInteiro, regraPoupar, aGuardar, importar, resumo, caixinhas, naCaixinha, guardado, cartoes, cartao, fatura, faturaDe, itensFatura, quitada, numero, novoId, aplicar, conferir, mesDe, isoDe, somaMes, somaDias, diasNoMes, dataNoMes, cent, soma, reais, nomeMes, ativa, gastoNoOrcamento, contasPendentes, orcamentos, aReceber, recebidos, pagamentos, ultimoSaldo, saldoAtual, mesAtual, projecao, mei, compra, avisos, interpretar, limpa };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Fin = api;
 })(this);

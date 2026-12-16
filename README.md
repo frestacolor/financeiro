@@ -12,7 +12,9 @@ Precisa de macOS 13 ou mais novo, das ferramentas da Apple (`xcode-select --inst
 ./montar.sh
 ```
 
-O app vai para `~/Applications/Financeiro.app`. Ele precisa de um `~/Financeiro/dados.json` para abrir: em um Mac novo, copie o seu para essa pasta.
+O app vai para `~/Applications/Financeiro.app`. Na primeira vez, ele cria `~/Financeiro/dados.json` vazio e pede o saldo do banco. Para levar seus dados para outro Mac, copie esse arquivo para a mesma pasta antes de abrir o app.
+
+Para atualizar depois: `git pull` e `./montar.sh` de novo. Os dados não mudam.
 
 ## Arquivos
 
